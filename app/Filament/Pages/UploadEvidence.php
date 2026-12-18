@@ -79,6 +79,30 @@ class UploadEvidence extends Page implements HasTable
             ?? Department::query()->orderBy('name')->value('id');
     }
 
+    /**
+     * Follows the standard and indicator numbering rather than their ids:
+     * editing a framework's structure can recreate rows, which leaves ids
+     * out of step with the order people see.
+     */
+    private function orderByFrameworkPosition(Builder $query, string $direction = 'asc'): Builder
+    {
+        return $query
+            ->orderBy(
+                Standard::query()
+                    ->select('standards.order')
+                    ->join('indicators', 'indicators.standard_id', '=', 'standards.id')
+                    ->whereColumn('indicators.id', 'basis_mains.indicator_id'),
+                $direction,
+            )
+            ->orderBy(
+                Indicator::query()
+                    ->select('indicators.order')
+                    ->whereColumn('indicators.id', 'basis_mains.indicator_id'),
+                $direction,
+            )
+            ->orderBy('indicator_id', $direction);
+    }
+
     public function table(Table $table): Table
     {
         $isSuperAdmin = Auth::user()->hasRole('super_admin');
@@ -105,9 +129,7 @@ class UploadEvidence extends Page implements HasTable
                             ->where('academic_year_id', $academicYear?->id)
                             ->whereHas('user', fn (Builder $query) => $query->where('department_id', $departmentId))
                             ->with('files'),
-                    ])
-                    ->orderBy('indicator_id')
-                    ->orderBy('order');
+                    ]);
 
                 return $query;
             })
@@ -121,9 +143,10 @@ class UploadEvidence extends Page implements HasTable
                         .'<div title="'.e($record->indicator->name).'" style="display: block; font-size: 1.125rem; font-weight: 600; color: var(--teal-600);">'.e(Str::limit($record->indicator->name, 100)).'</div>'
                         .'</div>'
                     ))
-                    ->orderQueryUsing(fn (Builder $query, string $direction) => $query->orderBy('indicator_id', $direction)),
+                    ->orderQueryUsing(fn (Builder $query, string $direction): Builder => $this->orderByFrameworkPosition($query, $direction)),
             ])
             ->defaultGroup('indicator.name')
+            ->defaultSort(fn (Builder $query): Builder => $this->orderByFrameworkPosition($query)->orderBy('order'))
             ->defaultPaginationPageOption(50)
             ->filters([
                 SelectFilter::make('department_id')

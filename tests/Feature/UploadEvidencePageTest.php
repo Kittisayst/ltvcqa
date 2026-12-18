@@ -204,3 +204,31 @@ it('blocks super_admin from creating a document for a department with no users',
 
     assertDatabaseCount(Document::class, 0);
 });
+
+it('lists basis mains by standard and indicator number, not by creation order', function (): void {
+    $framework = QaFramework::factory()->create();
+    AcademicYear::factory()->create(['framework_id' => $framework->id, 'is_active' => true]);
+    $standardTwo = Standard::factory()->create(['framework_id' => $framework->id, 'order' => 2]);
+    $standardOne = Standard::factory()->create(['framework_id' => $framework->id, 'order' => 1]);
+
+    $createBasisMain = fn (Indicator $indicator, int $order): BasisMain => BasisMain::factory()
+        ->create(['indicator_id' => $indicator->id, 'order' => $order]);
+
+    $indicatorTwoOne = Indicator::factory()->create(['standard_id' => $standardTwo->id, 'order' => 1]);
+    $indicatorOneOne = Indicator::factory()->create(['standard_id' => $standardOne->id, 'order' => 1]);
+    $indicatorTwoTwo = Indicator::factory()->create(['standard_id' => $standardTwo->id, 'order' => 2]);
+
+    $twoOneSecond = $createBasisMain($indicatorTwoOne, 2);
+    $twoOneFirst = $createBasisMain($indicatorTwoOne, 1);
+    $oneOne = $createBasisMain($indicatorOneOne, 1);
+    $twoTwo = $createBasisMain($indicatorTwoTwo, 1);
+
+    actingAsDepartmentStaff(Department::factory()->create());
+
+    Livewire::test(UploadEvidence::class)
+        ->assertCanSeeTableRecords([$oneOne, $twoOneFirst, $twoOneSecond, $twoTwo], inOrder: true)
+        ->set('tableGrouping', 'indicator.name:desc')
+        ->assertCanSeeTableRecords([$twoTwo, $twoOneFirst, $twoOneSecond, $oneOne], inOrder: true)
+        ->set('tableGrouping', null)
+        ->assertCanSeeTableRecords([$oneOne, $twoOneFirst, $twoOneSecond, $twoTwo], inOrder: true);
+});
